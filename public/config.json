@@ -1,1 +1,4 @@
-{ "apiBaseUrl": null }
+{
+  "apiBaseUrl": "/api/v1",
+  "tenantId": "9cdc243c-ba68-416b-868d-9ab0556948d5"
+}

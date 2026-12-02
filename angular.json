@@ -10,7 +10,7 @@
         "assets": [{ "glob": "**/*", "input": "public" }],
         "styles": ["src/tokens.css", "src/styles.css"]
       }, "configurations": { "production": { "outputHashing": "all", "budgets": [{ "type": "initial", "maximumWarning": "600kB", "maximumError": "1MB" }] }, "development": { "optimization": false, "sourceMap": true } }, "defaultConfiguration": "production" },
-      "serve": { "builder": "@angular/build:dev-server", "configurations": { "development": { "buildTarget": "portal:build:development" } }, "defaultConfiguration": "development" },
+      "serve": { "builder": "@angular/build:dev-server", "options": { "proxyConfig": "proxy.conf.json" }, "configurations": { "development": { "buildTarget": "portal:build:development" } }, "defaultConfiguration": "development" },
       "test": { "builder": "@angular/build:unit-test", "options": { "tsConfig": "tsconfig.spec.json" } }
     }
   } }

@@ -40,74 +40,196 @@
             <button class="account-menu-toggle" type="button" (click)="toggleAccountMenu()" [attr.aria-expanded]="accountMenuOpen()" aria-controls="account-navigation">
               <span aria-hidden="true">☰</span> Menú
             </button>
-            @if (message()) { <p class="form-message account-message" role="status">{{ message() }}</p> }
+            @if (message()) { <p class="form-message account-message" [class.error]="messageIsError()" role="status">{{ message() }}</p> }
             <div class="account-balance panel">
               <div><span class="eyebrow">Tu saldo disponible</span><h2>Puntos Honoré</h2></div>
-              <p><strong>{{ user.points }}</strong><span>puntos</span></p>
+              <p><strong>{{ user.points }}</strong><span>{{ user.unitLabel || 'puntos' }}</span></p>
             </div>
             @if (accountView() === 'inicio') {
               <section class="panel account-panel">
-                <div class="account-panel-heading"><div><span class="eyebrow">Resumen</span><h2>Hola, {{ user.name }}</h2></div></div>
+                <div class="account-panel-heading"><div><span class="eyebrow">Resumen</span><h2>Hola, {{ user.name }}</h2></div><button class="text-button" type="button" (click)="selectAccountView('perfil')">Editar datos</button></div>
                 <div class="account-detail-placeholder">
-                  <strong>Datos de tu cuenta</strong><p>El perfil completo se mostrará cuando esté disponible la conexión con el servicio de cuenta.</p>
+                  <strong>Datos de tu cuenta</strong>
                   <dl class="account-detail-list">
-                    <div><dt>Correo electrónico</dt><dd>No disponible</dd></div>
-                    <div><dt>Teléfono</dt><dd>No disponible</dd></div>
-                    <div><dt>Teléfono móvil</dt><dd>No disponible</dd></div>
-                    <div><dt>Dirección</dt><dd>No disponible</dd></div>
-                    <div><dt>Tarjeta</dt><dd>No disponible</dd></div>
+                    <div><dt>Correo electrónico</dt><dd>{{ user.profile?.email || 'No disponible' }}</dd></div>
+                    <div><dt>Teléfono</dt><dd>{{ user.profile?.phone || 'No registrado' }}</dd></div>
+                    <div><dt>Teléfono móvil</dt><dd>{{ user.profile?.mobilePhone || 'No registrado' }}</dd></div>
+                    <div><dt>Dirección</dt><dd>{{ user.profile?.address || 'No registrada' }}</dd></div>
                   </dl>
                 </div>
               </section>
               <section class="panel account-panel">
                 <div class="account-panel-heading"><div><span class="eyebrow">Actividad</span><h2>Movimientos recientes</h2></div><button class="text-button" type="button" (click)="selectAccountView('movimientos')">Ver todos</button></div>
-                <div class="account-table-wrap"><table class="account-table"><thead><tr><th scope="col">Código</th><th scope="col">Establecimiento</th><th scope="col">Descripción</th><th scope="col">Fecha</th><th scope="col">Cargo</th><th scope="col">Abono</th><th scope="col">Saldo</th></tr></thead><tbody><tr><td class="account-empty" colspan="7">Los movimientos estarán disponibles cuando se conecte el servicio de cuenta.</td></tr></tbody></table></div>
+                @if (overviewError()) { <p class="notice" role="status">{{ overviewError() }}</p> }
+                <div class="account-table-wrap"><table class="account-table"><thead><tr><th scope="col">Código</th><th scope="col">Establecimiento</th><th scope="col">Descripción</th><th scope="col">Fecha</th><th scope="col">Cargo</th><th scope="col">Abono</th><th scope="col">Saldo</th></tr></thead><tbody>
+                  @if (loadingOverview()) {
+                    <tr><td class="account-empty" colspan="7">Cargando movimientos recientes...</td></tr>
+                  } @else if (recentMovements().length === 0) {
+                    <tr><td class="account-empty" colspan="7">No hay movimientos recientes para mostrar.</td></tr>
+                  } @else {
+                    @for (item of recentMovements(); track item.id) {
+                      <tr>
+                        <td>{{ item.transactionCode }}</td>
+                        <td>{{ item.establishmentName }}</td>
+                        <td>{{ item.description }}</td>
+                        <td>{{ formatDate(item.occurredAtUtc) }}</td>
+                        <td>{{ formatAmount(item.debit) }}</td>
+                        <td>{{ formatAmount(item.credit) }}</td>
+                        <td>{{ formatAmount(item.balance) }}</td>
+                      </tr>
+                    }
+                  }
+                </tbody></table></div>
               </section>
             } @else if (accountView() === 'movimientos') {
               <section class="panel account-panel">
                 <div class="account-panel-heading"><div><span class="eyebrow">Actividad</span><h2>Movimientos de la cuenta</h2></div></div>
-                <fieldset class="account-filter" disabled>
-                  <label for="movement-from">Desde</label><input id="movement-from" type="date">
-                  <label for="movement-to">Hasta</label><input id="movement-to" type="date">
-                  <button class="button" type="button" disabled>Filtrar</button>
-                </fieldset>
-                <p class="notice" role="status">El servicio de cuenta aún no proporciona movimientos para mostrar.</p>
-                <div class="account-table-wrap"><table class="account-table"><thead><tr><th scope="col">Código</th><th scope="col">Establecimiento</th><th scope="col">Descripción</th><th scope="col">Fecha</th><th scope="col">Cargo</th><th scope="col">Abono</th><th scope="col">Saldo</th></tr></thead><tbody><tr><td class="account-empty" colspan="7">No hay movimientos disponibles.</td></tr></tbody></table></div>
+                <form [formGroup]="movementsFilterForm" (ngSubmit)="applyMovementsFilter()">
+                  <fieldset class="account-filter" [disabled]="loadingMovements()">
+                    <div><label for="movement-from">Desde</label><input id="movement-from" type="date" formControlName="from"></div>
+                    <div><label for="movement-to">Hasta</label><input id="movement-to" type="date" formControlName="to"></div>
+                    <div class="account-filter-actions">
+                      <button class="button" type="submit" [disabled]="loadingMovements()">Filtrar</button>
+                      <button class="button light" type="button" (click)="clearMovementsFilter()" [disabled]="loadingMovements()">Limpiar</button>
+                    </div>
+                  </fieldset>
+                </form>
+                @if (movementsError()) { <p class="notice" role="status">{{ movementsError() }}</p> }
+                <div class="account-table-wrap"><table class="account-table"><thead><tr><th scope="col">Código</th><th scope="col">Establecimiento</th><th scope="col">Descripción</th><th scope="col">Fecha</th><th scope="col">Cargo</th><th scope="col">Abono</th><th scope="col">Saldo</th></tr></thead><tbody>
+                  @if (loadingMovements()) {
+                    <tr><td class="account-empty" colspan="7">Cargando movimientos...</td></tr>
+                  } @else if (movements().length === 0) {
+                    <tr><td class="account-empty" colspan="7">No hay movimientos disponibles para el criterio seleccionado.</td></tr>
+                  } @else {
+                    @for (item of movements(); track item.id) {
+                      <tr>
+                        <td>{{ item.transactionCode }}</td>
+                        <td>{{ item.establishmentName }}</td>
+                        <td>{{ item.description }}</td>
+                        <td>{{ formatDate(item.occurredAtUtc) }}</td>
+                        <td>{{ formatAmount(item.debit) }}</td>
+                        <td>{{ formatAmount(item.credit) }}</td>
+                        <td>{{ formatAmount(item.balance) }}</td>
+                      </tr>
+                    }
+                  }
+                </tbody></table></div>
+                @if (movementsTotal() > 0) {
+                  <div class="account-pagination">
+                    <span>Página {{ movementsPage() }} de {{ totalMovementPages() }} · {{ movementsTotal() }} movimientos</span>
+                    <div class="account-pagination-actions">
+                      <button class="button light" type="button" (click)="loadMovements(movementsPage() - 1)" [disabled]="loadingMovements() || movementsPage() <= 1">Anterior</button>
+                      <button class="button light" type="button" (click)="loadMovements(movementsPage() + 1)" [disabled]="loadingMovements() || movementsPage() >= totalMovementPages()">Siguiente</button>
+                    </div>
+                  </div>
+                }
               </section>
             } @else if (accountView() === 'password') {
               <section class="panel account-panel">
                 <div class="account-panel-heading"><div><span class="eyebrow">Seguridad</span><h2>Cambiar contraseña</h2></div></div>
-                <p class="notice">El cambio de contraseña estará disponible cuando se conecte el servicio de cuenta.</p>
-                <fieldset class="account-form" disabled>
-                  <label for="current-password">Contraseña anterior</label><input id="current-password" type="password" autocomplete="current-password">
-                  <label for="new-password">Nueva contraseña</label><input id="new-password" type="password" autocomplete="new-password" placeholder="Nueva contraseña">
-                  <label for="confirm-password">Confirmar contraseña</label><input id="confirm-password" type="password" autocomplete="new-password" placeholder="Confirmación de contraseña">
-                  <button class="button" type="button" disabled>Guardar</button>
-                </fieldset>
+                <p class="notice">La nueva contraseña debe tener entre 12 y 17 caracteres. Al guardarla, se cerrarán tus sesiones activas.</p>
+                <form [formGroup]="passwordForm" (ngSubmit)="savePassword()" [attr.aria-busy]="busy()">
+                  <fieldset class="account-form" [disabled]="busy()">
+                    <label for="current-password">Contraseña anterior</label>
+                    <input id="current-password" type="password" formControlName="currentPassword" autocomplete="current-password" maxlength="128" required [attr.aria-invalid]="passwordForm.controls.currentPassword.invalid && passwordForm.controls.currentPassword.touched ? 'true' : null">
+                    <small class="field-error">@if (passwordForm.controls.currentPassword.touched && passwordForm.controls.currentPassword.invalid) { Ingresa tu contraseña actual. }</small>
+
+                    <label for="new-password">Nueva contraseña</label>
+                    <input id="new-password" type="password" formControlName="newPassword" autocomplete="new-password" placeholder="Nueva contraseña" maxlength="17" required [attr.aria-invalid]="passwordForm.controls.newPassword.invalid && passwordForm.controls.newPassword.touched ? 'true' : null">
+                    <small class="field-error">@if (passwordForm.controls.newPassword.touched && passwordForm.controls.newPassword.invalid) { Debe tener entre 12 y 17 caracteres. }</small>
+
+                    <label for="confirm-password">Confirmar contraseña</label>
+                    <input id="confirm-password" type="password" formControlName="confirmPassword" autocomplete="new-password" placeholder="Confirmación de contraseña" maxlength="17" required [attr.aria-invalid]="(passwordForm.controls.confirmPassword.invalid || passwordForm.hasError('passwordMismatch')) && passwordForm.controls.confirmPassword.touched ? 'true' : null">
+                    <small class="field-error">@if (passwordForm.controls.confirmPassword.touched && (passwordForm.controls.confirmPassword.invalid || passwordForm.hasError('passwordMismatch'))) { Las contraseñas deben coincidir. }</small>
+
+                    <button class="button" type="submit" [disabled]="busy()">{{ busy() ? 'Guardando...' : 'Guardar' }}</button>
+                  </fieldset>
+                </form>
               </section>
             } @else if (accountView() === 'perfil') {
               <section class="panel account-panel">
                 <div class="account-panel-heading"><div><span class="eyebrow">Perfil</span><h2>Actualizar datos</h2></div></div>
-                <p class="notice">La edición de datos estará disponible cuando se conecte el servicio de cuenta.</p>
-                <fieldset class="account-form account-profile-form" disabled>
-                  <label for="profile-first-name">Nombre</label><input id="profile-first-name" autocomplete="given-name">
-                  <label for="profile-last-name">Apellido</label><input id="profile-last-name" autocomplete="family-name">
-                  <label for="profile-address">Dirección</label><input id="profile-address" autocomplete="street-address">
-                  <label for="profile-phone">Teléfono</label><input id="profile-phone" type="tel" autocomplete="tel">
-                  <label for="profile-mobile">Teléfono móvil</label><input id="profile-mobile" type="tel" autocomplete="tel">
-                  <label for="profile-email">Correo electrónico</label><input id="profile-email" type="email" autocomplete="email">
-                  <button class="button" type="button" disabled>Guardar</button>
-                </fieldset>
+                <form [formGroup]="profileForm" (ngSubmit)="saveProfile()" [attr.aria-busy]="busy()">
+                  <fieldset class="account-form account-profile-form" [disabled]="busy()">
+                    <div>
+                      <label for="profile-first-name">Nombre</label>
+                      <input id="profile-first-name" formControlName="firstName" autocomplete="given-name" maxlength="100" required [attr.aria-invalid]="profileForm.controls.firstName.invalid && profileForm.controls.firstName.touched ? 'true' : null">
+                      <small class="field-error">@if (profileForm.controls.firstName.touched && profileForm.controls.firstName.invalid) { Ingresa tu nombre. }</small>
+                    </div>
+                    <div>
+                      <label for="profile-last-name">Apellido</label>
+                      <input id="profile-last-name" formControlName="lastName" autocomplete="family-name" maxlength="100" required [attr.aria-invalid]="profileForm.controls.lastName.invalid && profileForm.controls.lastName.touched ? 'true' : null">
+                      <small class="field-error">@if (profileForm.controls.lastName.touched && profileForm.controls.lastName.invalid) { Ingresa tu apellido. }</small>
+                    </div>
+                    <div>
+                      <label for="profile-address">Dirección</label>
+                      <input id="profile-address" formControlName="address" autocomplete="street-address" maxlength="300">
+                      <small class="field-error"></small>
+                    </div>
+                    <div>
+                      <label for="profile-phone">Teléfono</label>
+                      <input id="profile-phone" type="tel" formControlName="phone" autocomplete="tel" maxlength="40">
+                      <small class="field-error"></small>
+                    </div>
+                    <div>
+                      <label for="profile-mobile">Teléfono móvil</label>
+                      <input id="profile-mobile" type="tel" formControlName="mobilePhone" autocomplete="tel" maxlength="40">
+                      <small class="field-error"></small>
+                    </div>
+                    <div>
+                      <label for="profile-email">Correo electrónico</label>
+                      <input id="profile-email" type="email" formControlName="email" autocomplete="email" maxlength="254" required [attr.aria-invalid]="profileForm.controls.email.invalid && profileForm.controls.email.touched ? 'true' : null">
+                      <small class="field-error">@if (profileForm.controls.email.touched && profileForm.controls.email.invalid) { Ingresa un correo válido. }</small>
+                    </div>
+                    <button class="button" type="submit" [disabled]="busy()">{{ busy() ? 'Guardando...' : 'Guardar' }}</button>
+                  </fieldset>
+                </form>
               </section>
             } @else if (accountView() === 'establecimientos') {
               <section class="panel account-panel">
                 <div class="account-panel-heading"><div><span class="eyebrow">Red +PLUS</span><h2>Establecimientos</h2></div></div>
-                <app-original-section [page]="'establecimientos'" />
+                @if (establishmentsError()) {
+                  <p class="notice" role="status">{{ establishmentsError() }}</p>
+                  <button class="button light" type="button" (click)="loadEstablishments(true)">Reintentar</button>
+                } @else if (loadingEstablishments()) {
+                  <p class="notice" role="status">Cargando establecimientos...</p>
+                } @else if (establishments().length === 0) {
+                  <div class="account-detail-placeholder"><strong>Sin establecimientos registrados</strong><p>No hay establecimientos activos disponibles para este programa en este momento.</p></div>
+                } @else {
+                  <div class="account-catalog-grid">
+                    @for (item of establishments(); track item.id) {
+                      <article class="account-catalog-card">
+                        <h3>{{ item.name }}</h3>
+                        @if (item.address) { <p>{{ item.address }}</p> }
+                        @if (item.phone) { <p class="account-catalog-meta">Tel: {{ item.phone }}</p> }
+                      </article>
+                    }
+                  </div>
+                }
               </section>
             } @else {
               <section class="panel account-panel">
                 <div class="account-panel-heading"><div><span class="eyebrow">Beneficios</span><h2>Premios</h2></div></div>
-                <div class="account-detail-placeholder"><strong>Catálogo de premios</strong><p>Los premios disponibles se mostrarán cuando se conecte el servicio de cuenta.</p></div>
+                @if (rewardsError()) {
+                  <p class="notice" role="status">{{ rewardsError() }}</p>
+                  <button class="button light" type="button" (click)="loadRewards(true)">Reintentar</button>
+                } @else if (loadingRewards()) {
+                  <p class="notice" role="status">Cargando catálogo de premios...</p>
+                } @else if (rewards().length === 0) {
+                  <div class="account-detail-placeholder"><strong>Catálogo de premios</strong><p>No hay premios activos disponibles en este momento.</p></div>
+                } @else {
+                  <div class="account-catalog-grid">
+                    @for (item of rewards(); track item.id) {
+                      <article class="account-catalog-card">
+                        <h3>{{ item.name }}</h3>
+                        @if (item.description) { <p>{{ item.description }}</p> }
+                        @if (item.pointsCost !== null) {
+                          <p class="account-catalog-points"><strong>{{ formatAmount(item.pointsCost) }}</strong> {{ user.unitLabel || 'puntos' }}</p>
+                        }
+                      </article>
+                    }
+                  </div>
+                }
               </section>
             }
           </div>
@@ -117,8 +239,8 @@
           <h2>Por favor, inicia sesión</h2>
           <form id="formdata" [formGroup]="loginForm" (ngSubmit)="login()" [attr.aria-busy]="busy()">
             <fieldset [disabled]="busy()">
-              <label for="c1" class="sr-only">Nombre de Usuario</label><input id="c1" name="c1" formControlName="username" placeholder="Nombre de Usuario" autocomplete="username" maxlength="48" required [attr.aria-invalid]="loginForm.controls.username.invalid && loginForm.controls.username.touched ? 'true' : null" [attr.aria-describedby]="loginForm.controls.username.invalid && loginForm.controls.username.touched ? 'login-username-error' : null">
-              <small id="login-username-error" class="field-error">@if (loginForm.controls.username.touched && loginForm.controls.username.invalid) { El nombre de usuario no puede estar vacío. }</small>
+              <label for="c1" class="sr-only">Nombre de Usuario</label><input id="c1" name="c1" type="email" formControlName="username" placeholder="Nombre de Usuario" autocomplete="username" maxlength="48" required [attr.aria-invalid]="loginForm.controls.username.invalid && loginForm.controls.username.touched ? 'true' : null" [attr.aria-describedby]="loginForm.controls.username.invalid && loginForm.controls.username.touched ? 'login-username-error' : null">
+              <small id="login-username-error" class="field-error">@if (loginForm.controls.username.touched && loginForm.controls.username.invalid) { Ingresa un correo electrónico válido. }</small>
               <label for="c2" class="sr-only">Contraseña</label><input id="c2" name="c2" type="password" formControlName="password" placeholder="Contraseña" autocomplete="current-password" maxlength="17" required [attr.aria-invalid]="loginForm.controls.password.invalid && loginForm.controls.password.touched ? 'true' : null" [attr.aria-describedby]="loginForm.controls.password.invalid && loginForm.controls.password.touched ? 'login-password-error' : null">
               <small id="login-password-error" class="field-error">@if (loginForm.controls.password.touched && loginForm.controls.password.invalid) { El campo de contraseña no puede estar vacío. }</small>
               <input type="hidden" id="c3" name="c3" value="1">
@@ -127,7 +249,7 @@
             </fieldset>
           </form>
           @if (!api.ready()) { <p class="notice" role="status">El servicio de acceso todavía no está conectado.</p> }
-          <p class="form-message" role="status">{{ message() }}</p>
+          <p class="form-message" [class.error]="messageIsError()" role="status">{{ message() }}</p>
         </section>
       }
     }
@@ -149,7 +271,7 @@
           <button class="button" type="submit" [disabled]="!api.ready() || busy()">{{ busy() ? 'Cargando...' : 'Enviar' }}</button>
         </fieldset></form>
         @if (!api.ready()) { <p class="notice" role="status">El servicio de envío todavía no está conectado.</p> }
-        <p class="form-message" role="status">{{ message() }}</p>
+        <p class="form-message" [class.error]="messageIsError()" role="status">{{ message() }}</p>
       </section><aside class="panel original-contact-details"><strong>Puedes comunicarte con nosotros </strong><ul><li>Café Honoré: 2239-7566/67</li><li>Marco Aldany: 2270-7042/44 – 2221-0689/0716</li><li>Flores y Canastas Honoré: 2239-7568/69</li></ul><img src="assets/img/operador.jpg" alt="Correo"></aside></div>
     }
     @default { <app-original-section [page]="page()" /> }
