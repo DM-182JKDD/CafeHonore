@@ -1,6 +1,6 @@
 {
   "name": "cafe-honore-plus", "version": "1.0.0", "private": true,
-  "engines": { "node": ">=24.15.0 <25" },
+  "engines": { "node": ">=24.15.0 <27" },
   "scripts": {
     "start": "ng serve --host 127.0.0.1",
     "verify:content": "node tools/verify-original-content.mjs",
